@@ -1,0 +1,222 @@
+{
+  "fields": {
+    "province": "省份",
+    "status": "状态",
+    "result_status": "结果状态",
+    "status_reason": "状态说明",
+    "target_date": "目标日期",
+    "start_date": "开始日期",
+    "end_date": "结束日期",
+    "date": "日期",
+    "month": "月份",
+    "timepoint": "时点",
+    "rule_id": "规则编号",
+    "rule_name": "规则名称",
+    "rule_version": "规则版本",
+    "strategy_name": "策略名称",
+    "strategy_mode": "策略模式",
+    "backtest_target": "回测对象",
+    "backtest_mode": "回测模式",
+    "actual_window": "实际可用窗口",
+    "requested_start_date": "选择开始日期",
+    "requested_end_date": "选择结束日期",
+    "rule_display_name": "规则展示名称",
+    "prediction_mode": "预测模式",
+    "selected_rule": "选中规则",
+    "most_selected_rule": "最常选规则",
+    "rule_source": "规则来源",
+    "selected_count": "被选次数",
+    "prob_positive": "正价差概率",
+    "prob_negative": "负价差概率",
+    "direction_level": "方向等级",
+    "predicted_direction": "预测方向",
+    "actual_direction": "实际方向",
+    "direction": "预测方向系数",
+    "sample_count": "样本数",
+    "confidence": "可信度",
+    "action_suggestion": "交易建议",
+    "source": "数据来源",
+    "fallback_reason": "降级原因",
+    "actual_dayahead_price": "实际日前价格",
+    "actual_realtime_price": "实际实时价格",
+    "actual_spread": "实际价差",
+    "strategy_pnl": "方向收益",
+    "total_pnl": "累计方向收益",
+    "daily_pnl": "单日方向收益",
+    "cumulative_pnl": "累计收益",
+    "avg_pnl": "平均收益",
+    "avg_pnl_per_trade": "单次平均收益",
+    "max_gain": "最大收益",
+    "max_loss": "最大亏损",
+    "profit_factor": "盈亏比",
+    "win_rate": "胜率",
+    "trade_count": "交易次数",
+    "missing_rate": "真实价格缺失率",
+    "actual_missing_rate": "真实价格缺失率",
+    "actual_missing_count": "真实价格缺失数量",
+    "actual_missing": "真实价格是否缺失",
+    "zero_spread_rate": "零价差率",
+    "zero_spread": "是否零价差",
+    "insufficient_sample_rate": "样本不足率",
+    "total_accuracy": "总方向命中率",
+    "direction_accuracy": "方向命中率",
+    "strong_signal_accuracy": "强信号命中率",
+    "sample_coverage": "样本覆盖率",
+    "calibration_status": "概率校准状态",
+    "score": "综合评分",
+    "recommend_status": "推荐状态",
+    "hypothesis_id": "假设编号",
+    "hypothesis_status": "假设状态",
+    "description": "假设描述",
+    "reasoning": "归因推理",
+    "evidence": "证据",
+    "confidence_score": "LLM 置信度",
+    "suggested_experiments": "实验建议",
+    "event_date": "事件日期",
+    "event_type": "事件类型",
+    "title": "标题",
+    "importance": "重要性",
+    "affected_factors": "影响因子",
+    "verified_status": "核验状态",
+    "source_name": "来源名称",
+    "source_url": "来源链接",
+    "diagnostics_summary": "诊断摘要",
+    "is_profitable": "是否盈利",
+    "warning_summary": "风险提示",
+    "pnl_mode": "收益口径",
+    "mode": "模式"
+  },
+  "values": {
+    "source": {
+      "real": "真实计算",
+      "cached": "缓存结果",
+      "real_empty": "真实执行但样本为空",
+      "real_unparsed": "真实执行但结果无法解析",
+      "backend_fallback": "后端降级结果",
+      "frontend_fallback": "前端模拟降级",
+      "mock": "模拟数据",
+      "pending": "后台计算中",
+      "query_failed": "查询失败"
+    },
+    "result_status": {
+      "available": "可用",
+      "partial": "部分可用",
+      "unavailable": "不可用"
+    },
+    "status": {
+      "available": "可用",
+      "partial": "部分可用",
+      "unavailable": "不可用",
+      "running": "运行中",
+      "pending": "后台计算中",
+      "finished": "已完成",
+      "failed": "失败",
+      "proposed": "待验证",
+      "testing": "验证中",
+      "validated": "已验证",
+      "rejected": "已拒绝"
+    },
+    "direction": {
+      "positive": "正价差",
+      "negative": "负价差",
+      "neutral": "中性",
+      "insufficient": "样本不足",
+      "missing": "缺失"
+    },
+    "predicted_direction": {
+      "positive": "正价差",
+      "negative": "负价差",
+      "neutral": "中性",
+      "insufficient": "样本不足",
+      "missing": "缺失"
+    },
+    "actual_direction": {
+      "positive": "正价差",
+      "negative": "负价差",
+      "neutral": "中性",
+      "insufficient": "样本不足",
+      "missing": "缺失"
+    },
+    "hypothesis_status": {
+      "proposed": "待验证",
+      "testing": "验证中",
+      "validated": "已验证",
+      "rejected": "已拒绝"
+    },
+    "importance": {
+      "high": "高",
+      "medium": "中",
+      "low": "低"
+    },
+    "verified_status": {
+      "verified": "已核验",
+      "unverified": "未核验",
+      "deprecated": "已废弃"
+    },
+    "evidence_type": {
+      "rule": "规则依据",
+      "news": "新闻依据",
+      "data_validation": "数据验证依据",
+      "backtest": "回测依据",
+      "diagnostics": "诊断依据"
+    },
+    "rule_source": {
+      "harness": "自动探索",
+      "auto": "自动规则",
+      "default": "默认规则",
+      "fallback": "降级规则",
+      "fixed": "固定规则"
+    },
+    "boolean": {
+      "true": "是",
+      "false": "否"
+    },
+    "pnl_mode": {
+      "direction_spread": "方向价差代理收益"
+    },
+    "mode": {
+      "current_best": "当前最优规则回看",
+      "walk_forward": "逐日前推验证",
+      "prediction_records": "已落盘预测记录验证"
+    },
+    "strategy_mode": {
+      "auto_dynamic_selection": "自动探索动态择优",
+      "single_rule": "指定单一规则",
+      "global_rule": "统一规则",
+      "default": "默认规则",
+      "fallback": "降级策略"
+    },
+    "backtest_target": {
+      "auto_dynamic_selection": "自动探索动态择优策略",
+      "single_rule": "指定规则回测"
+    },
+    "backtest_mode": {
+      "current_best_replay": "历史表现回看",
+      "existing_prediction_records": "已落盘预测记录事后验证",
+      "current_best": "当前可用最优规则历史表现回看",
+      "walk_forward": "逐日前推验证",
+      "prediction_records": "已落盘预测记录事后验证"
+    },
+    "prediction_mode": {
+      "auto_dynamic_selection": "自动探索动态择优",
+      "single_rule": "指定单一规则",
+      "global_rule": "统一规则"
+    },
+    "event_type": {
+      "market_rule_change": "市场规则变化",
+      "price_limit_change": "限价规则变化",
+      "renewable_policy": "新能源政策",
+      "renewable_event": "新能源事件",
+      "tie_line_outage": "联络线检修",
+      "tie_line_event": "联络线事件",
+      "weather_extreme": "极端天气",
+      "load_event": "负荷异常",
+      "generation_event": "机组异常",
+      "trading_notice": "交易公告",
+      "settlement_rule": "结算规则",
+      "market_news": "市场新闻",
+      "price_event": "价格事件",
+      "other": "其他"
+    }
+  }
+}

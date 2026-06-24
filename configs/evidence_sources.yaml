@@ -1,0 +1,44 @@
+rule_sources:
+  - source_id: "nx_power_exchange"
+    source_name: "宁夏电力交易中心"
+    source_type: "official_rule"
+    base_url: ""
+    province: ["宁夏"]
+    market_type: "spot"
+    enabled: true
+    keywords:
+      - "现货"
+      - "日前"
+      - "实时"
+      - "新能源"
+      - "结算"
+      - "出清"
+
+news_sources:
+  - source_id: "bjx_power"
+    source_name: "北极星电力网"
+    source_type: "industry_news"
+    base_url: "https://www.bjx.com.cn/"
+    province: ["all"]
+    market_type: "power"
+    enabled: true
+    keywords:
+      - "电力现货"
+      - "新能源"
+      - "电力交易"
+      - "辅助服务"
+      - "现货市场"
+      - "日前"
+      - "实时"
+    crawl_mode: "rss_or_html"
+    max_items: 20
+  - source_id: "manual_news"
+    source_name: "手工新闻源"
+    source_type: "manual"
+    base_url: ""
+    enabled: true
+    province: ["all"]
+    market_type: "power"
+    keywords: []
+    crawl_mode: "manual"
+    max_items: 0
