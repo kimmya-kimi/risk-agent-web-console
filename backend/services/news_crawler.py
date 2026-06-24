@@ -26,7 +26,7 @@ def _as_list(value: Any) -> list[str]:
         return []
     if isinstance(value, list):
         return [str(item).strip() for item in value if str(item).strip()]
-    if isinstance(value, tuple | set):
+    if isinstance(value, (tuple, set)):
         return [str(item).strip() for item in value if str(item).strip()]
     if isinstance(value, str):
         if "," in value:
