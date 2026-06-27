@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { ActiveRuleMode, RiskTimepoint } from "@/types";
+import type { RiskTimepoint } from "@/types";
 
 const levelClass: Record<string, string> = {
   强正向: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -21,10 +21,6 @@ const riskClass: Record<string, string> = {
 interface RiskOverviewTableProps {
   items: RiskTimepoint[];
   selectedTimepoint: string;
-  activeRule: string;
-  activeRuleMode: ActiveRuleMode;
-  activeRuleSource: "manual" | "harness";
-  activeRuleReason?: string;
   onSelect: (item: RiskTimepoint) => void;
 }
 
@@ -54,10 +50,6 @@ type DisplayRow = {
 export function RiskOverviewTable({
   items,
   selectedTimepoint,
-  activeRule,
-  activeRuleMode,
-  activeRuleSource,
-  activeRuleReason,
   onSelect
 }: RiskOverviewTableProps) {
   const [filter, setFilter] = useState<"all" | "high" | "missing">("all");
@@ -99,16 +91,6 @@ export function RiskOverviewTable({
             </button>
           ))}
         </div>
-      </div>
-      <div className="mb-4 rounded-md border border-line bg-slate-50 px-3 py-2 text-sm text-slate-700">
-        {activeRuleMode === "per_timepoint_best"
-          ? "当前主图使用分时点自动探索最优规则组合，24 个时点分别采用推荐规则。"
-          : activeRuleSource === "harness"
-            ? `当前主图使用自动探索推荐规则：${activeRule}`
-            : `当前主图使用手动选择规则：${activeRule}`}
-        {activeRuleReason && (
-          <div className="mt-1 text-xs leading-5 text-slate-500">推荐原因：{activeRuleReason}</div>
-        )}
       </div>
       <div className="table-scrollbar max-h-[520px] overflow-auto">
         <table className="min-w-[1160px] w-full border-separate border-spacing-0 text-sm">

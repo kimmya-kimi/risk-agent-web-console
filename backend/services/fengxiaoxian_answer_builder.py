@@ -18,6 +18,8 @@ ANSWER_TYPE_MAP = {
     "evidence": "evidence",
     "chart_analysis": "chart_analysis",
     "report_summary": "report_summary",
+    "report_generation": "report_summary",
+    "web_search": "evidence",
     "unknown": "unknown",
 }
 
@@ -233,7 +235,7 @@ def build_answer(intent: str, params: dict[str, Any], tool_result: dict[str, Any
             answer = "当前没有足够的偏差案例形成可展示的归因假设。"
             confidence = "low"
 
-    elif intent == "evidence":
+    elif intent in {"evidence", "web_search"}:
         events = tool_result.get("market_events") or []
         evidence = tool_result.get("evidence") or {}
         news = evidence.get("news") if isinstance(evidence, dict) else []
@@ -259,7 +261,10 @@ def build_answer(intent: str, params: dict[str, Any], tool_result: dict[str, Any
         confidence = "medium" if tool_result.get("status") == "available" else "low"
 
     if not answer:
-        answer = "我暂时不能基于现有数据回答这个问题。请换一个更具体的问题，例如指定省份、日期和时点。"
+        answer = (
+            "我会先按交易风控问题处理：当前可用信息还不足以形成确定判断。"
+            "你可以继续补充省份、日期、时点、想看的指标或报告类型，我会结合本轮上下文继续分析。"
+        )
         confidence = "low"
 
     return {

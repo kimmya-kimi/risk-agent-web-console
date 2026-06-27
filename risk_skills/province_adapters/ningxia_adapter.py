@@ -581,6 +581,69 @@ def _dropped_most_step(counts: dict[str, Any]) -> str:
     return max(drops, default=(0, ""))[1]
 
 
+def _safe_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(number):
+        return None
+    return round(number, 2)
+
+
+def _build_spread_distribution(delta: pd.Series, max_bins: int = 22) -> dict[str, Any]:
+    values = pd.to_numeric(delta, errors="coerce").dropna().astype(float).to_numpy()
+    values = values[np.isfinite(values)]
+    if values.size == 0:
+        return {
+            "sample_count": 0,
+            "bin_count": 0,
+            "bins": [],
+            "zero": 0.0,
+            "left_var_95": None,
+            "left_cvar_95": None,
+            "right_var_95": None,
+            "right_cvar_95": None,
+            "min_spread": None,
+            "max_spread": None,
+        }
+
+    bin_count = int(min(max_bins, max(8, round(np.sqrt(values.size)))))
+    counts, edges = np.histogram(values, bins=bin_count)
+    bins = []
+    for idx, frequency in enumerate(counts):
+        start = float(edges[idx])
+        end = float(edges[idx + 1])
+        bins.append(
+            {
+                "bin_start": round(start, 2),
+                "bin_end": round(end, 2),
+                "bin_mid": round((start + end) / 2, 2),
+                "frequency": int(frequency),
+            }
+        )
+
+    left_var = float(np.quantile(values, 0.05))
+    right_var = float(np.quantile(values, 0.95))
+    left_tail = values[values <= left_var]
+    right_tail = values[values >= right_var]
+
+    return {
+        "sample_count": int(values.size),
+        "bin_count": len(bins),
+        "bins": bins,
+        "zero": 0.0,
+        "left_var_95": _safe_float(left_var),
+        "left_cvar_95": _safe_float(left_tail.mean() if left_tail.size else left_var),
+        "right_var_95": _safe_float(right_var),
+        "right_cvar_95": _safe_float(right_tail.mean() if right_tail.size else right_var),
+        "min_spread": _safe_float(values.min()),
+        "max_spread": _safe_float(values.max()),
+    }
+
+
 def _build_raw_item(
     *,
     province: str,
@@ -592,6 +655,7 @@ def _build_raw_item(
     meta: dict[str, Any],
 ) -> dict[str, Any]:
     delta = pd.to_numeric(selected.get("delta_p", pd.Series(dtype=float)), errors="coerce").dropna()
+    spread_distribution = _build_spread_distribution(delta)
     positive_count = int((delta > 0).sum())
     negative_count = int((delta < 0).sum())
     neutral_count = int((delta == 0).sum())
@@ -638,6 +702,7 @@ def _build_raw_item(
         "neutral_count": neutral_count,
         "valid_count": valid_count,
         "sample_count": sample_count,
+        "spread_distribution": spread_distribution,
         "rule_version": rule["rule_name"],
         "fallback_triggered": diagnostics["fallback_triggered"],
         "diagnostics": diagnostics,

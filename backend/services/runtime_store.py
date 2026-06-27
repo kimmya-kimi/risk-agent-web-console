@@ -25,6 +25,8 @@ VALIDATION_RESULTS = "validation_results.jsonl"
 VALIDATED_HYPOTHESES = "validated_hypotheses.jsonl"
 HARNESS_RUNS = "harness_runs.jsonl"
 FENGXIAOXIAN_MESSAGES = "fengxiaoxian_messages.jsonl"
+FENGXIAOXIAN_LLM_TRACES = "fengxiaoxian_llm_traces.jsonl"
+FENGXIAOXIAN_AGENT_TRACES = "fengxiaoxian_agent_traces.jsonl"
 
 
 def now_iso() -> str:
@@ -52,6 +54,8 @@ def store_layout() -> dict[str, Any]:
             VALIDATED_HYPOTHESES,
             HARNESS_RUNS,
             FENGXIAOXIAN_MESSAGES,
+            FENGXIAOXIAN_LLM_TRACES,
+            FENGXIAOXIAN_AGENT_TRACES,
         ],
         "cases_dir": str(_CASES_DIR),
     }
@@ -332,6 +336,9 @@ def save_fengxiaoxian_message(message: dict[str, Any]) -> dict[str, Any]:
         "province": message.get("province") or "",
         "date": message.get("date") or message.get("target_date") or "",
         "timepoint": message.get("timepoint") or "",
+        "intent": message.get("intent") or "",
+        "tool_used": message.get("tool_used") or "",
+        "tool_status": message.get("tool_status") or "",
         "role": message.get("role") or "assistant",
         "content": message.get("content") or "",
         "answer_type": message.get("answer_type") or "",
@@ -340,6 +347,108 @@ def save_fengxiaoxian_message(message: dict[str, Any]) -> dict[str, Any]:
     }
     append_jsonl(FENGXIAOXIAN_MESSAGES, record)
     return record
+
+
+def save_fengxiaoxian_llm_trace(trace: dict[str, Any]) -> dict[str, Any]:
+    record = {
+        "trace_id": trace.get("trace_id") or f"fx-trace-{uuid.uuid4().hex[:16]}",
+        "session_id": trace.get("session_id") or "",
+        "user_message": trace.get("user_message") or "",
+        "resolved_context": trace.get("resolved_context") or {},
+        "selected_intent": trace.get("selected_intent") or "",
+        "selected_tools": trace.get("selected_tools") or [],
+        "tool_status": trace.get("tool_status") or "",
+        "llm_called": bool(trace.get("llm_called")),
+        "llm_prompt": trace.get("llm_prompt") or {},
+        "llm_response": trace.get("llm_response") or {},
+        "final_answer_source": trace.get("final_answer_source") or "",
+        "llm_fallback_reason": trace.get("llm_fallback_reason"),
+        "token_usage": trace.get("token_usage") or {},
+        "created_at": trace.get("created_at") or now_iso(),
+    }
+    append_jsonl(FENGXIAOXIAN_LLM_TRACES, record)
+    return record
+
+
+def save_fengxiaoxian_agent_trace(trace: dict[str, Any]) -> dict[str, Any]:
+    record = {
+        "trace_id": trace.get("trace_id") or f"fx-agent-trace-{uuid.uuid4().hex[:16]}",
+        "session_id": trace.get("session_id") or "",
+        "user_message": trace.get("user_message") or "",
+        "current_context": trace.get("current_context") or {},
+        "llm_plan": trace.get("llm_plan") or {},
+        "tools_called": trace.get("tools_called") or [],
+        "tool_results_meta": trace.get("tool_results_meta") or {},
+        "reflection_steps": trace.get("reflection_steps") or [],
+        "validation_passed": bool(trace.get("validation_passed")),
+        "llm_called": bool(trace.get("llm_called")),
+        "final_answer_source": trace.get("final_answer_source") or "",
+        "token_usage": trace.get("token_usage") or {},
+        "created_at": trace.get("created_at") or now_iso(),
+    }
+    append_jsonl(FENGXIAOXIAN_AGENT_TRACES, record)
+    return record
+
+
+def list_fengxiaoxian_llm_traces(*, session_id: str | None = None, limit: int = 40) -> list[dict[str, Any]]:
+    records = read_jsonl(FENGXIAOXIAN_LLM_TRACES)
+    if session_id:
+        records = [record for record in records if str(record.get("session_id") or "") == str(session_id)]
+    return list(reversed(records))[: max(1, int(limit or 40))]
+
+
+def list_fengxiaoxian_messages(*, session_id: str | None = None, limit: int = 40) -> list[dict[str, Any]]:
+    records = read_jsonl(FENGXIAOXIAN_MESSAGES)
+    if session_id:
+        records = [record for record in records if str(record.get("session_id") or "") == str(session_id)]
+    recent = list(reversed(records))[: max(1, int(limit or 40))]
+    return list(reversed(recent))
+
+
+def build_fengxiaoxian_short_memory(*, session_id: str | None = None, limit: int = 40) -> dict[str, Any]:
+    messages = list_fengxiaoxian_messages(session_id=session_id, limit=limit)
+    turns = []
+    for message in messages:
+        content = str(message.get("content") or "")
+        turns.append(
+            {
+                "role": message.get("role") or "",
+                "content": content[:500],
+                "intent": message.get("intent") or "",
+                "tool_used": message.get("tool_used") or "",
+                "tool_status": message.get("tool_status") or "",
+                "province": message.get("province") or "",
+                "date": message.get("date") or "",
+                "timepoint": message.get("timepoint") or "",
+                "page_context": message.get("page_context") or "",
+                "created_at": message.get("created_at") or "",
+            }
+        )
+
+    last_business_context: dict[str, Any] = {}
+    for message in reversed(messages):
+        if message.get("role") != "user":
+            continue
+        if message.get("intent") in {"", "greeting", "unknown"} and not message.get("timepoint"):
+            continue
+        last_business_context = {
+            "question": message.get("content") or "",
+            "intent": message.get("intent") or "",
+            "province": message.get("province") or "",
+            "date": message.get("date") or "",
+            "timepoint": message.get("timepoint") or "",
+            "page_context": message.get("page_context") or "",
+        }
+        break
+
+    return {
+        "session_id": session_id or "",
+        "message_count": len(turns),
+        "turn_count": max(1, (len(turns) + 1) // 2) if turns else 0,
+        "recent_turns": turns,
+        "last_business_context": last_business_context,
+        "memory_scope": "仅用于当前会话追问补全和回答组织，不参与概率计算、收益计算或规则修改。",
+    }
 
 
 def _write_case_file(case_id: str, filename: str, payload: dict[str, Any]) -> None:

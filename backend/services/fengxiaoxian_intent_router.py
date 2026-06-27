@@ -59,6 +59,9 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "需要关注",
         "重点看",
         "哪些点",
+        "极端风险",
+        "风险预测",
+        "未来风险",
     ],
     "recommendation": [
         "推荐哪些时点",
@@ -94,11 +97,13 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
     "data_query": ["日前价格", "实时价格", "竞价空间", "负荷", "新能源", "联络线", "气象", "温度", "风速", "降水", "短波", "多少钱", "是多少"],
     "risk_query": ["正价差概率", "负价差概率", "风险", "风险分", "风险标签", "标签是什么意思", "方向", "这个时点怎么看", "怎么看"],
     "strategy": ["建议", "规避", "参与"],
-    "backtest": ["回测", "收益", "最大亏损", "盈亏比", "交易次数", "胜率", "历史表现"],
+    "backtest": ["回测", "收益", "最大亏损", "盈亏比", "交易次数", "胜率", "历史表现", "最大回撤", "sharpe", "Sharpe", "VaR", "CVaR"],
     "attribution": ["为什么错", "归因", "假设", "失效", "原因"],
-    "evidence": ["新闻", "市场规则", "政策", "公告", "事件", "资讯"],
+    "evidence": ["新闻", "市场规则", "政策", "公告", "事件", "资讯", "检修", "电网事件"],
     "chart_analysis": ["相关性", "热力图", "趋势图", "画图", "趋势", "关系", "影响程度", "分析一下关系"],
     "report_summary": ["总结报告", "今天怎么看", "今日整体", "核心结论", "全日情况", "总结一下", "报告总结"],
+    "report_generation": ["生成日报", "生成周报", "生成月报", "生成风险报告", "生成回测报告", "生成投资建议", "生成汇报PPT", "生成ppt", "生成PPT", "管理层汇报", "周报", "月报", "日报"],
+    "web_search": ["联网搜索", "网上查", "搜索一下", "最新新闻", "最新政策", "市场公告", "天气预报"],
 }
 
 
@@ -151,9 +156,11 @@ def detect_intent(question: str) -> dict[str, Any]:
         "backtest",
         "attribution",
         "evidence",
+        "web_search",
         "data_query",
         "risk_query",
         "report_summary",
+        "report_generation",
     ]
     best = sorted(scores, key=lambda key: (-scores[key], priority.index(key) if key in priority else 99))[0]
     confidence = "high" if scores[best] >= 2 else "medium"

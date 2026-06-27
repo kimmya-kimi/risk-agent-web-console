@@ -140,6 +140,8 @@ def normalize_timepoint_result(raw_item: dict[str, Any], params: dict[str, Any])
         "diagnostics": diagnostics,
         **fields,
     }
+    if isinstance(raw_item.get("spread_distribution"), dict):
+        item["spread_distribution"] = raw_item["spread_distribution"]
     item["explain_text"] = raw_item.get("explain_text") or build_explain_text(item)
     return item
 

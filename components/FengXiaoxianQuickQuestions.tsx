@@ -22,18 +22,21 @@ export function FengXiaoxianQuickQuestions({
   onAsk: (question: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <div className="mb-2 text-xs font-medium text-slate-500">你可以这样问</div>
+      <div className="flex flex-wrap gap-2">
       {QUESTIONS[pageContext].map((question) => (
         <button
           key={question}
           type="button"
-          className="rounded-full border border-cyan-300/25 bg-cyan-300/10 px-3 py-1.5 text-left text-xs text-cyan-50 transition hover:border-cyan-200/50 hover:bg-cyan-300/20 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-full border border-sky-200 bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-700 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
           onClick={() => onAsk(question)}
         >
           {question}
         </button>
       ))}
+      </div>
     </div>
   );
 }

@@ -46,7 +46,18 @@ export function FengXiaoxianWidget({
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<FengXiaoxianState>("idle");
   const [messages, setMessages] = useState<FengXiaoxianMessage[]>([]);
-  const [sessionId] = useState(() => `fx-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  const [sessionId, setSessionId] = useState(() => {
+    if (typeof window === "undefined") {
+      return `fx-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    }
+    const existing = window.sessionStorage.getItem("fengxiaoxian_session_id");
+    if (existing) {
+      return existing;
+    }
+    const next = `fx-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    window.sessionStorage.setItem("fengxiaoxian_session_id", next);
+    return next;
+  });
   const pageContext = useMemo(() => toPageContext(page), [page]);
 
   const ask = async (question: string) => {
@@ -66,6 +77,12 @@ export function FengXiaoxianWidget({
         page_context: pageContext,
         session_id: sessionId
       });
+      if (response.session_id && response.session_id !== sessionId) {
+        setSessionId(response.session_id);
+        if (typeof window !== "undefined") {
+          window.sessionStorage.setItem("fengxiaoxian_session_id", response.session_id);
+        }
+      }
       setMessages((current) => [
         ...current,
         {

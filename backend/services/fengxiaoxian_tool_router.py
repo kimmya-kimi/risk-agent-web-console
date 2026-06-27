@@ -483,6 +483,58 @@ def _report_summary(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _report_generation(params: dict[str, Any], question: str) -> dict[str, Any]:
+    report_kind = "风险报告"
+    for label in ["日报", "周报", "月报", "回测报告", "策略分析报告", "极端风险预警报告", "管理层汇报", "PPT", "ppt"]:
+        if label in question:
+            report_kind = "汇报PPT" if label.lower() == "ppt" or label == "PPT" else label
+            break
+    summary = _report_summary({**params, "timepoint": "all"})
+    return {
+        **summary,
+        "status": "available" if summary.get("items") else "partial",
+        "report_kind": report_kind,
+        "summary": (
+            f"已按{report_kind}准备核心素材：包括 24 时点方向概况、重点关注时点和样本可信度。"
+            "正式文件建议在“报告中心”生成，以便带入模板、图表和导出格式。"
+        ),
+        "evidence": [
+            {
+                "title": "报告素材",
+                "summary": "报告内容应以风险结果、边界条件、市场事件和历史表现为依据，不由模型直接编造。",
+            }
+        ],
+    }
+
+
+def _unknown_business_context(question: str, params: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "status": "partial",
+        "summary": (
+            "我先把这个问题按交易风控分析处理。当前问题没有明确落到单一工具，"
+            "我会结合当前省份、日期、时点上下文，优先建议你查看风险方向、重点时点、边界条件、规则表现或历史回测。"
+        ),
+        "question": question,
+        "context": {
+            "province": params.get("province"),
+            "date": params.get("date"),
+            "timepoint": params.get("timepoint"),
+        },
+        "suggested_follow_ups": [
+            "今天哪些时点风险最高？",
+            "这个时点为什么正价差概率高？",
+            "当前规则历史表现怎么样？",
+            "边界条件对价差有什么影响？",
+        ],
+        "evidence": [
+            {
+                "title": "当前上下文",
+                "summary": "已保留当前会话中的省份、日期、时点，用于后续追问补全。",
+            }
+        ],
+    }
+
+
 def run_tool(intent: str, question: str, params: dict[str, Any]) -> dict[str, Any]:
     if intent == "greeting":
         return _greeting(params)
@@ -511,8 +563,12 @@ def run_tool(intent: str, question: str, params: dict[str, Any]) -> dict[str, An
         return _attribution(params)
     if intent == "evidence":
         return _evidence(params)
+    if intent == "web_search":
+        return _evidence(params)
     if intent == "chart_analysis":
         return _chart_analysis(question, params)
     if intent == "report_summary":
         return _report_summary(params)
-    return {"status": "unknown", "summary": "我还不能准确识别这个问题。请换一种问法，例如询问某日某时点的方向、样本、策略或收益表现。"}
+    if intent == "report_generation":
+        return _report_generation(params, question)
+    return _unknown_business_context(question, params)

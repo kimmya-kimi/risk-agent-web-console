@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 
@@ -31,16 +31,87 @@ BOUNDARY_FACTOR_KEYWORDS: dict[str, list[str]] = {
 }
 
 
+def _parse_date_obj(value: Any) -> date | None:
+    text = str(value or "").strip().replace("/", "-")
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(text[:19], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def normalize_date(value: Any) -> str:
+    parsed = _parse_date_obj(value)
+    if parsed is not None:
+        return parsed.strftime("%Y-%m-%d")
     text = str(value or "").strip().replace("/", "-")
     if not text:
         return datetime.now().strftime("%Y-%m-%d")
-    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S"):
-        try:
-            return datetime.strptime(text[:19], fmt).strftime("%Y-%m-%d")
-        except ValueError:
-            continue
     return text[:10]
+
+
+def has_explicit_province(question: str) -> bool:
+    return any(province in str(question or "") for province in PROVINCES)
+
+
+def has_explicit_date(question: str) -> bool:
+    text = str(question or "")
+    return bool(
+        re.search(r"(\d{4})[/-](\d{1,2})[/-](\d{1,2})", text)
+        or re.search(r"(\d{1,2})\s*月\s*(\d{1,2})\s*(?:日|号)?", text)
+        or re.search(r"(?<!\d)(\d{1,2})\s*(?:日|号)(?!\d)", text)
+        or re.search(r"今天|明天|昨天|前天", text)
+    )
+
+
+def has_explicit_timepoint(question: str) -> bool:
+    text = str(question or "")
+    return bool(re.search(r"全日|全天", text) or re.search(r"(?:中午|上午|下午|晚上)?\s*(\d{1,2})\s*(?:点|时)(?!间)|(\d{1,2}):00", text))
+
+
+def resolve_date_from_question(question: str, base_date: Any) -> str:
+    """Resolve Chinese date references against the current page/conversation date."""
+    text = str(question or "")
+    base = _parse_date_obj(base_date) or _parse_date_obj(normalize_date(base_date)) or datetime.now().date()
+
+    explicit_date = re.search(r"(\d{4})[/-](\d{1,2})[/-](\d{1,2})", text)
+    if explicit_date:
+        try:
+            return date(
+                int(explicit_date.group(1)),
+                int(explicit_date.group(2)),
+                int(explicit_date.group(3)),
+            ).strftime("%Y-%m-%d")
+        except ValueError:
+            return base.strftime("%Y-%m-%d")
+
+    month_day = re.search(r"(\d{1,2})\s*月\s*(\d{1,2})\s*(?:日|号)?", text)
+    if month_day:
+        try:
+            return date(base.year, int(month_day.group(1)), int(month_day.group(2))).strftime("%Y-%m-%d")
+        except ValueError:
+            return base.strftime("%Y-%m-%d")
+
+    if "前天" in text:
+        return (base - timedelta(days=2)).strftime("%Y-%m-%d")
+    if "昨天" in text:
+        return (base - timedelta(days=1)).strftime("%Y-%m-%d")
+    if "明天" in text:
+        return (base + timedelta(days=1)).strftime("%Y-%m-%d")
+    if "今天" in text:
+        return base.strftime("%Y-%m-%d")
+
+    day_only = re.search(r"(?<!\d)(\d{1,2})\s*(?:日|号)(?!\d)", text)
+    if day_only:
+        try:
+            return date(base.year, base.month, int(day_only.group(1))).strftime("%Y-%m-%d")
+        except ValueError:
+            return base.strftime("%Y-%m-%d")
+
+    return base.strftime("%Y-%m-%d")
 
 
 def normalize_timepoint(value: Any) -> str:
@@ -82,16 +153,10 @@ def enrich_params_from_question(payload: dict[str, Any]) -> dict[str, Any]:
     params.setdefault("province", "宁夏")
 
     base_date = normalize_date(params.get("date") or params.get("target_date"))
-    year = base_date[:4] if re.match(r"\d{4}-", base_date) else datetime.now().strftime("%Y")
-    explicit_date = re.search(r"(\d{4})[/-](\d{1,2})[/-](\d{1,2})", question)
-    month_day = re.search(r"(\d{1,2})\s*月\s*(\d{1,2})\s*(?:日|号)?", question)
-    if explicit_date:
-        params["date"] = f"{int(explicit_date.group(1)):04d}-{int(explicit_date.group(2)):02d}-{int(explicit_date.group(3)):02d}"
-    elif month_day:
-        params["date"] = f"{year}-{int(month_day.group(1)):02d}-{int(month_day.group(2)):02d}"
-    else:
-        # “今天”使用前端传入 date；没有显式日期也使用页面上下文日期。
-        params["date"] = base_date
+    params["date"] = resolve_date_from_question(question, base_date)
+    params["_explicit_date_in_question"] = has_explicit_date(question)
+    params["_explicit_province_in_question"] = has_explicit_province(question)
+    params["_explicit_timepoint_in_question"] = has_explicit_timepoint(question)
 
     if re.search(r"全日|全天", question):
         params["timepoint"] = "all"

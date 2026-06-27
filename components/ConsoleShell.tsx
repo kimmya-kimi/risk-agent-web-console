@@ -83,39 +83,12 @@ function numberText(value: number | null | undefined) {
 }
 
 function DashboardRiskSummary({
-  activeRule,
-  activeRuleMode,
-  activeRuleSource,
-  activeRuleReason,
   profitBacktest
 }: {
-  activeRule: string;
-  activeRuleMode: ActiveRuleMode;
-  activeRuleSource: "manual" | "harness";
-  activeRuleReason: string;
   profitBacktest: ProfitBacktestSummaryData;
 }) {
-  const isPerTimepointBest = activeRuleMode === "per_timepoint_best";
   return (
-    <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)]">
-      <div className="console-card rounded-lg p-4">
-        <p className="text-xs text-slate-400">当前最优规则</p>
-        <h2 className="mt-2 text-lg font-semibold text-slate-950">
-          {isPerTimepointBest ? "分时点自动探索最优规则组合" : activeRule}
-        </h2>
-        <p className="mt-2 text-sm leading-6 text-slate-400">
-          来源：{isPerTimepointBest ? "分时点自动探索" : activeRuleSource === "harness" ? "自动探索推荐" : "手动选择"}
-        </p>
-        {activeRuleReason ? (
-          <p className="mt-3 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm leading-6 text-sky-800">
-            推荐原因：{activeRuleReason}
-          </p>
-        ) : (
-          <p className="mt-3 text-sm leading-6 text-slate-400">
-            运行自动探索后，推荐规则会反哺主图；手动切换规则后以用户选择为准。
-          </p>
-        )}
-      </div>
+    <section className="grid gap-4 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1fr)]">
       <div className="console-card rounded-lg p-4">
         <p className="text-xs text-slate-400">收益回测摘要</p>
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
@@ -140,10 +113,10 @@ function DashboardRiskSummary({
           当前收益用于评估方向判断的历史表现，不代表最终交易结算结果。
         </p>
       </div>
-      <div className="console-card rounded-lg p-4 xl:col-span-2">
+      <div className="console-card rounded-lg p-4">
         <p className="text-xs text-slate-400">今日主要风险提示</p>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          首页聚焦主图、最优规则和收益摘要。需要查看单时点解释时，可点击 24 点方向概率总览中的对应时点。
+          首页聚焦主图和收益摘要。需要查看单时点解释时，可点击 24 点方向概率总览中的对应时点。
         </p>
       </div>
     </section>
@@ -1011,14 +984,10 @@ export function ConsoleShell({ page = "dashboard" }: { page?: ConsolePage }) {
 
   const riskGrid = (
     <div className="flex flex-col gap-5">
-      <ProbabilityChart data={riskDaily} />
+      <ProbabilityChart data={riskDaily} selectedTimepoint={selected?.timepoint} />
       <RiskOverviewTable
         items={visibleItems}
         selectedTimepoint={selected?.timepoint ?? ""}
-        activeRule={activeRule}
-        activeRuleMode={activeRuleMode}
-        activeRuleSource={activeRuleSource}
-        activeRuleReason={activeRuleReason}
         onSelect={handleSelect}
       />
       {page === "risk-query" ? (
@@ -1054,10 +1023,6 @@ export function ConsoleShell({ page = "dashboard" }: { page?: ConsolePage }) {
             <DashboardRiskBoard data={riskDaily} />
             {riskGrid}
             <DashboardRiskSummary
-              activeRule={activeRule}
-              activeRuleMode={activeRuleMode}
-              activeRuleSource={activeRuleSource}
-              activeRuleReason={activeRuleReason}
               profitBacktest={profitBacktest}
             />
           </div>

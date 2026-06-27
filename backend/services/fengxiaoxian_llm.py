@@ -31,6 +31,25 @@ LAST_LLM_STATUS = "not_called"
 LAST_LLM_ERROR: str | None = None
 LAST_LLM_CALLED_AT: str | None = None
 LAST_TOKEN_USAGE = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+ALLOWED_INTENTS = [
+    "greeting",
+    "boundary",
+    "factor_impact",
+    "focus_slots",
+    "recommendation",
+    "rule_selection",
+    "data_query",
+    "risk_query",
+    "strategy",
+    "backtest",
+    "attribution",
+    "evidence",
+    "chart_analysis",
+    "report_summary",
+    "report_generation",
+    "web_search",
+    "unknown",
+]
 
 
 def _load_env() -> None:
@@ -88,6 +107,8 @@ def _template_answer(
     llm_called: bool = False,
     llm_skip_reason: str | None = None,
     token_usage: dict[str, int] | None = None,
+    llm_prompt: dict[str, Any] | None = None,
+    llm_response: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     base = fengxiaoxian_answer_builder.build_answer(intent, context or {}, tool_result or {})
     return {
@@ -100,6 +121,8 @@ def _template_answer(
         "llm_called": llm_called,
         "llm_skip_reason": llm_skip_reason,
         "token_usage": token_usage or _zero_usage(),
+        "llm_prompt": llm_prompt or {},
+        "llm_response": llm_response or {},
     }
 
 
@@ -263,7 +286,7 @@ def _clean_answer(text: Any) -> str:
 
 def _status_indicates_no_data(tool_result: dict[str, Any]) -> bool:
     status = str(tool_result.get("status") or "")
-    if status in {"insufficient_data", "unknown", "error", "failed"}:
+    if status in {"error", "failed"}:
         return True
     if not tool_result:
         return True
@@ -277,6 +300,101 @@ def _normalize_usage(value: Any) -> dict[str, int]:
         "prompt_tokens": int(value.get("prompt_tokens") or 0),
         "completion_tokens": int(value.get("completion_tokens") or 0),
         "total_tokens": int(value.get("total_tokens") or 0),
+    }
+
+
+def combine_usage(*usages: dict[str, Any] | None) -> dict[str, int]:
+    total = _zero_usage()
+    for usage in usages:
+        normalized = _normalize_usage(usage)
+        total["prompt_tokens"] += normalized["prompt_tokens"]
+        total["completion_tokens"] += normalized["completion_tokens"]
+        total["total_tokens"] += normalized["total_tokens"]
+    return total
+
+
+def call_structured_json(
+    *,
+    task_name: str,
+    system_prompt: str,
+    payload: dict[str, Any],
+    json_response: bool = True,
+) -> dict[str, Any]:
+    """Call the configured OpenAI-compatible LLM and parse a JSON object.
+
+    This is the low-level primitive used by the FengXiaoxian agent core. It
+    deliberately does not decide business logic; callers must provide sanitized
+    context and validate returned actions before executing tools.
+    """
+    global LAST_LLM_CALLED_AT, LAST_LLM_ERROR, LAST_LLM_STATUS, LAST_TOKEN_USAGE
+    config = _env_config()
+    if config is None:
+        missing = list(_env_snapshot()["missing_config_keys"])
+        message = _missing_config_message(missing)
+        LAST_LLM_STATUS = "skipped"
+        LAST_LLM_ERROR = message
+        LAST_TOKEN_USAGE = _zero_usage()
+        return {
+            "source": "template",
+            "success": False,
+            "task_name": task_name,
+            "content": {},
+            "error": message,
+            "llm_called": False,
+            "llm_skip_reason": message,
+            "token_usage": _zero_usage(),
+            "llm_prompt": {},
+            "llm_response": {},
+        }
+
+    base_url, api_key, model, timeout = config
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": json.dumps(_sanitize(payload), ensure_ascii=False)},
+    ]
+    LAST_LLM_CALLED_AT = _now_iso()
+    try:
+        content, token_usage = _chat_completion(
+            base_url,
+            api_key,
+            model,
+            timeout,
+            messages,
+            json_response=json_response,
+        )
+        parsed = _parse_llm_json(content)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, ValueError, TypeError) as exc:
+        safe_error = _safe_error_summary(exc)
+        LAST_LLM_STATUS = "failed"
+        LAST_LLM_ERROR = safe_error
+        LAST_TOKEN_USAGE = _zero_usage()
+        return {
+            "source": "template",
+            "success": False,
+            "task_name": task_name,
+            "content": {},
+            "error": safe_error,
+            "llm_called": True,
+            "llm_skip_reason": None,
+            "token_usage": _zero_usage(),
+            "llm_prompt": _sanitize({"messages": messages}),
+            "llm_response": {"error": safe_error},
+        }
+
+    LAST_LLM_STATUS = "success"
+    LAST_LLM_ERROR = None
+    LAST_TOKEN_USAGE = token_usage
+    return {
+        "source": "llm",
+        "success": True,
+        "task_name": task_name,
+        "content": _sanitize(parsed),
+        "error": None,
+        "llm_called": True,
+        "llm_skip_reason": None,
+        "token_usage": token_usage,
+        "llm_prompt": _sanitize({"messages": messages}),
+        "llm_response": _sanitize(parsed),
     }
 
 
@@ -345,10 +463,9 @@ def generate_business_answer(
             llm_skip_reason="tool_result 为空，未调用 LLM",
         )
 
-    # 数据不足时优先使用确定性的模板回答，避免模型补充不存在的数据。
     if _status_indicates_no_data(tool_result):
         LAST_LLM_STATUS = "skipped"
-        LAST_LLM_ERROR = "工具结果数据不足"
+        LAST_LLM_ERROR = "工具调用失败"
         LAST_TOKEN_USAGE = _zero_usage()
         return _template_answer(
             question,
@@ -357,7 +474,7 @@ def generate_business_answer(
             context,
             None,
             llm_called=False,
-            llm_skip_reason="工具结果数据不足或工具失败，未调用 LLM",
+            llm_skip_reason="工具调用失败，未调用 LLM",
         )
 
     config = _env_config()
@@ -383,11 +500,18 @@ def generate_business_answer(
         "intent": intent,
         "page_context": context.get("page_context"),
         "tool_result": _sanitize(tool_result),
+        "tool_status_instruction": (
+            "如果 tool_result.status 是 partial 或 insufficient_data，仍需基于已返回证据回答，"
+            "但必须明确哪些数据缺失，不能补齐或猜测缺失数值。"
+        ),
+        "analysis_plan": _sanitize(context.get("analysis_plan") or {}),
+        "short_term_memory": _sanitize(context.get("short_term_memory") or {}),
         "business_context": {
             "province": context.get("province"),
             "date": context.get("date"),
             "timepoint": context.get("timepoint"),
             "current_page": context.get("page_context"),
+            "follow_up_of": context.get("follow_up_of"),
         },
     }
     messages = [
@@ -412,6 +536,8 @@ def generate_business_answer(
             safe_error,
             llm_called=True,
             llm_skip_reason=None,
+            llm_prompt=_sanitize({"messages": messages}),
+            llm_response={"error": safe_error},
         )
 
     answer = _clean_answer(parsed.get("answer"))
@@ -428,6 +554,8 @@ def generate_business_answer(
             llm_called=True,
             llm_skip_reason=None,
             token_usage=token_usage,
+            llm_prompt=_sanitize({"messages": messages}),
+            llm_response=_sanitize(parsed),
         )
     if intent == "strategy" and "不直接替代人工交易决策" not in answer:
         answer = f"{answer}\n\n以上为风险辅助分析，不直接替代人工交易决策。"
@@ -447,6 +575,189 @@ def generate_business_answer(
         "llm_called": True,
         "llm_skip_reason": None,
         "token_usage": token_usage,
+        "llm_prompt": _sanitize({"messages": messages}),
+        "llm_response": _sanitize(parsed),
+    }
+
+
+def _intent_plan_fallback(
+    *,
+    question: str,
+    context: dict[str, Any],
+    deterministic_intent: str,
+    deterministic_keywords: list[str] | None = None,
+    reason: str | None = None,
+    llm_called: bool = False,
+    token_usage: dict[str, int] | None = None,
+    llm_prompt: dict[str, Any] | None = None,
+    llm_response: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    intent = deterministic_intent if deterministic_intent in ALLOWED_INTENTS else "unknown"
+    tools_by_intent = {
+        "focus_slots": ["risk_query_24h", "risk_reason_tags"],
+        "recommendation": ["risk_query", "boundary_context", "backtest_summary"],
+        "risk_query": ["risk_query", "diagnostics"],
+        "boundary": ["boundary_context"],
+        "factor_impact": ["boundary_context", "risk_query"],
+        "data_query": ["data_query"],
+        "rule_selection": ["harness_result"],
+        "strategy": ["risk_query", "harness_result", "backtest_summary"],
+        "backtest": ["profit_backtest"],
+        "attribution": ["attribution_hypothesis", "error_cases"],
+        "evidence": ["market_events", "evidence_store"],
+        "chart_analysis": ["analysis_tools"],
+        "report_summary": ["risk_query_24h", "boundary_context", "market_events"],
+        "report_generation": ["report_generator", "risk_query_24h", "backtest_summary"],
+        "web_search": ["market_events", "evidence_store"],
+        "greeting": ["assistant_capability"],
+    }
+    selected_tools = tools_by_intent.get(intent) or ["risk_query", "data_query"]
+    return {
+        "source": "fallback",
+        "intent": intent,
+        "confidence": "medium" if intent != "unknown" else "low",
+        "selected_tools": selected_tools,
+        "plan_steps": [
+            "结合当前页面和最近会话解析省份、日期、时点",
+            "调用相关业务工具获取结构化证据",
+            "由风小险基于证据组织结论、原因、建议和可信度",
+        ],
+        "reasoning": reason or "LLM 意图规划不可用，使用规则建议选择工具。",
+        "matched_keywords": deterministic_keywords or [],
+        "llm_called": llm_called,
+        "llm_skip_reason": None if llm_called else (reason or "LLM 未配置"),
+        "llm_fallback_reason": reason,
+        "token_usage": token_usage or _zero_usage(),
+        "llm_prompt": llm_prompt or {},
+        "llm_response": llm_response or {},
+    }
+
+
+def generate_intent_plan(
+    *,
+    question: str,
+    context: dict[str, Any],
+    short_memory: dict[str, Any] | None,
+    deterministic_intent: str,
+    deterministic_keywords: list[str] | None = None,
+) -> dict[str, Any]:
+    global LAST_LLM_CALLED_AT, LAST_LLM_ERROR, LAST_LLM_STATUS, LAST_TOKEN_USAGE
+    if deterministic_intent == "greeting":
+        return _intent_plan_fallback(
+            question=question,
+            context=context,
+            deterministic_intent=deterministic_intent,
+            deterministic_keywords=deterministic_keywords,
+            reason="欢迎语不调用 LLM",
+        )
+
+    config = _env_config()
+    if config is None:
+        missing = list(_env_snapshot()["missing_config_keys"])
+        message = _missing_config_message(missing)
+        LAST_LLM_STATUS = "skipped"
+        LAST_LLM_ERROR = message
+        LAST_TOKEN_USAGE = _zero_usage()
+        return _intent_plan_fallback(
+            question=question,
+            context=context,
+            deterministic_intent=deterministic_intent,
+            deterministic_keywords=deterministic_keywords,
+            reason=message,
+        )
+
+    base_url, api_key, model, timeout = config
+    planning_input = {
+        "task": "只做意图识别和工具调用计划，不生成最终业务回答。",
+        "question": question,
+        "allowed_intents": ALLOWED_INTENTS,
+        "page_context": context.get("page_context"),
+        "business_context": {
+            "province": context.get("province"),
+            "date": context.get("date"),
+            "timepoint": context.get("timepoint"),
+            "current_page": context.get("page_context"),
+            "follow_up_of": context.get("follow_up_of"),
+        },
+        "short_term_memory": _sanitize(short_memory or {}),
+        "deterministic_hint": {
+            "intent": deterministic_intent,
+            "matched_keywords": deterministic_keywords or [],
+        },
+        "output_schema": {
+            "intent": "one of allowed_intents",
+            "confidence": "high | medium | low",
+            "selected_tools": ["tool names"],
+            "plan_steps": ["short business analysis steps"],
+            "reasoning": "why this intent and these tools",
+        },
+    }
+    system_prompt = (
+        "你是交易风控台的风小险规划器。你只负责识别用户真实意图和制定工具调用计划，"
+        "不能回答业务结论，不能编造数据。遇到“昨天呢、25号呢、山东呢、为什么、展开看看”"
+        "这类追问时，必须结合 short_term_memory 和 business_context 解析指代。"
+        "输出必须是 JSON object。"
+    )
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": json.dumps(planning_input, ensure_ascii=False)},
+    ]
+    LAST_LLM_CALLED_AT = _now_iso()
+    try:
+        content, token_usage = _chat_completion(base_url, api_key, model, timeout, messages)
+        parsed = _parse_llm_json(content)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, ValueError, TypeError) as exc:
+        safe_error = _safe_error_summary(exc)
+        LAST_LLM_STATUS = "failed"
+        LAST_LLM_ERROR = safe_error
+        LAST_TOKEN_USAGE = _zero_usage()
+        return _intent_plan_fallback(
+            question=question,
+            context=context,
+            deterministic_intent=deterministic_intent,
+            deterministic_keywords=deterministic_keywords,
+            reason=safe_error,
+            llm_called=True,
+            llm_prompt=_sanitize({"messages": messages}),
+            llm_response={"error": safe_error},
+        )
+
+    intent = str(parsed.get("intent") or "").strip()
+    if intent not in ALLOWED_INTENTS:
+        intent = deterministic_intent if deterministic_intent in ALLOWED_INTENTS else "unknown"
+    selected_tools = parsed.get("selected_tools")
+    if not isinstance(selected_tools, list):
+        selected_tools = []
+    selected_tools = [str(tool) for tool in selected_tools[:8] if str(tool).strip()]
+    plan_steps = parsed.get("plan_steps")
+    if not isinstance(plan_steps, list):
+        plan_steps = []
+    plan_steps = [str(step) for step in plan_steps[:8] if str(step).strip()]
+    confidence = str(parsed.get("confidence") or "medium")
+    if confidence not in {"high", "medium", "low"}:
+        confidence = "medium"
+    LAST_LLM_STATUS = "success"
+    LAST_LLM_ERROR = None
+    LAST_TOKEN_USAGE = token_usage
+    return {
+        "source": "llm",
+        "intent": intent,
+        "confidence": confidence,
+        "selected_tools": selected_tools or _intent_plan_fallback(
+            question=question,
+            context=context,
+            deterministic_intent=intent,
+            deterministic_keywords=deterministic_keywords,
+        ).get("selected_tools"),
+        "plan_steps": plan_steps or ["调用业务工具获取证据", "基于证据组织风险解释和建议"],
+        "reasoning": str(parsed.get("reasoning") or ""),
+        "matched_keywords": deterministic_keywords or [],
+        "llm_called": True,
+        "llm_skip_reason": None,
+        "llm_fallback_reason": None,
+        "token_usage": token_usage,
+        "llm_prompt": _sanitize({"messages": messages}),
+        "llm_response": _sanitize(parsed),
     }
 
 

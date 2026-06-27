@@ -49,6 +49,26 @@ export interface Diagnostics {
   target_load_deviation_mw?: number | null;
 }
 
+export interface SpreadDistributionBin {
+  bin_start: number;
+  bin_end: number;
+  bin_mid: number;
+  frequency: number;
+}
+
+export interface SpreadDistribution {
+  sample_count: number;
+  bin_count: number;
+  bins: SpreadDistributionBin[];
+  zero: number;
+  left_var_95?: number | null;
+  left_cvar_95?: number | null;
+  right_var_95?: number | null;
+  right_cvar_95?: number | null;
+  min_spread?: number | null;
+  max_spread?: number | null;
+}
+
 export interface RiskTimepoint {
   province: string;
   target_date: string;
@@ -70,6 +90,7 @@ export interface RiskTimepoint {
   recommendation?: string | null;
   reason_tags?: string[];
   missing_fields?: string[];
+  spread_distribution?: SpreadDistribution | null;
 }
 
 export interface RiskOverall {
@@ -660,6 +681,7 @@ export interface FengXiaoxianChatRequest {
 export interface FengXiaoxianChatResponse {
   answer: string;
   answer_type:
+    | "greeting"
     | "boundary"
     | "factor_impact"
     | "focus_slots"
@@ -667,6 +689,7 @@ export interface FengXiaoxianChatResponse {
     | "data_query"
     | "risk_query"
     | "strategy"
+    | "rule_selection"
     | "backtest"
     | "attribution"
     | "evidence"
@@ -695,4 +718,27 @@ export interface FengXiaoxianChatResponse {
   session_id?: string;
   intent?: string;
   matched_keywords?: string[];
+  analysis_plan?: {
+    plan_id?: string;
+    intent?: string;
+    title?: string;
+    objective?: string;
+    tools?: string[];
+    steps?: Array<
+      | string
+      | {
+          tool?: string;
+          reason?: string;
+          status?: string;
+        }
+      | Record<string, unknown>
+    >;
+    evidence_needed?: string[];
+    memory_used?: boolean;
+    constraints?: string[];
+  };
+  memory_used?: boolean;
+  memory_turn_count?: number;
+  memory_scope?: string;
+  follow_up_of?: string | null;
 }

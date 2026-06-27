@@ -81,6 +81,26 @@ class Diagnostics(BaseModel):
     nonmarket_alg_id: int | None = None
 
 
+class SpreadDistributionBin(BaseModel):
+    bin_start: float
+    bin_end: float
+    bin_mid: float
+    frequency: int
+
+
+class SpreadDistribution(BaseModel):
+    sample_count: int = 0
+    bin_count: int = 0
+    bins: list[SpreadDistributionBin] = Field(default_factory=list)
+    zero: float = 0.0
+    left_var_95: float | None = None
+    left_cvar_95: float | None = None
+    right_var_95: float | None = None
+    right_cvar_95: float | None = None
+    min_spread: float | None = None
+    max_spread: float | None = None
+
+
 class RiskTimepoint(BaseModel):
     province: str
     target_date: str
@@ -103,6 +123,7 @@ class RiskTimepoint(BaseModel):
     recommendation: str | None = None
     reason_tags: list[str] = Field(default_factory=list)
     missing_fields: list[str] = Field(default_factory=list)
+    spread_distribution: SpreadDistribution | None = None
 
 
 class RiskOverall(BaseModel):

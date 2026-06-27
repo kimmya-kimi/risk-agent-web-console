@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import re
+import uuid
 from pathlib import Path
 from urllib.parse import quote
 
@@ -35,10 +37,9 @@ from services import (
     attribution_stub,
     backtest_summary_builder,
     error_monitor,
-    fengxiaoxian_answer_builder,
-    fengxiaoxian_intent_router,
+    fengxiaoxian_agent_core,
+    fengxiaoxian_entity_parser,
     fengxiaoxian_llm,
-    fengxiaoxian_tool_router,
     harness_adapter,
     market_event_store,
     news_crawler_stub,
@@ -602,97 +603,108 @@ def validate_attribution_hypothesis(payload: dict = Body(...)) -> dict:
     return result
 
 
+_FOLLOW_UP_PATTERN = re.compile(r"(为什么|原因|继续|刚才|上面|这个|那个|它|他们|这些|这个时点|这几个|呢|展开|详细)")
+
+
+def _is_fengxiaoxian_follow_up(question: str) -> bool:
+    text = str(question or "").strip()
+    if not text:
+        return False
+    if _FOLLOW_UP_PATTERN.search(text):
+        return True
+    return len(text) <= 12 and not re.search(r"(日前|实时|竞价空间|负荷|新能源|联络线|新闻|回测|收益)", text)
+
+
+def _apply_fengxiaoxian_short_memory(
+    normalized: dict,
+    intent_result: dict,
+    short_memory: dict,
+) -> tuple[dict, dict, bool]:
+    last_context = short_memory.get("last_business_context") if isinstance(short_memory.get("last_business_context"), dict) else {}
+    if not last_context:
+        return normalized, intent_result, False
+
+    question = str(normalized.get("question") or "")
+    current_intent = str(intent_result.get("intent") or "unknown")
+    if current_intent == "greeting" or not _is_fengxiaoxian_follow_up(question):
+        return normalized, intent_result, False
+
+    updated = dict(normalized)
+    if not fengxiaoxian_entity_parser.has_explicit_province(question) and last_context.get("province"):
+        updated["province"] = last_context.get("province")
+
+    if fengxiaoxian_entity_parser.has_explicit_date(question):
+        updated["date"] = fengxiaoxian_entity_parser.resolve_date_from_question(question, last_context.get("date") or updated.get("date"))
+    elif last_context.get("date"):
+        updated["date"] = last_context.get("date")
+
+    if not fengxiaoxian_entity_parser.has_explicit_timepoint(question) and last_context.get("timepoint"):
+        updated["timepoint"] = last_context.get("timepoint")
+
+    if updated.get("page_context") in {None, ""} and last_context.get("page_context"):
+        updated["page_context"] = last_context.get("page_context")
+
+    previous_intent = str(last_context.get("intent") or "")
+    if current_intent == "unknown" and previous_intent and previous_intent not in {"unknown", "greeting"}:
+        intent_result = {
+            **intent_result,
+            "intent": previous_intent,
+            "confidence": "medium",
+            "matched_keywords": list(intent_result.get("matched_keywords") or []) + ["短期会话上下文"],
+        }
+
+    updated["follow_up_of"] = last_context.get("question") or ""
+    updated["short_term_memory_used"] = True
+    return updated, intent_result, True
+
+
+def _plan_from_llm_result(
+    *,
+    llm_plan: dict,
+    question: str,
+    params: dict,
+    memory_used: bool,
+) -> dict:
+    intent = str(llm_plan.get("intent") or "unknown")
+    province = params.get("province") or "未指定"
+    date = params.get("date") or params.get("target_date") or "未指定"
+    timepoint = params.get("timepoint") or "未指定"
+    return {
+        "plan_id": f"fx-llm-plan-{abs(hash((question, intent, province, date, timepoint))) % 10_000_000:07d}",
+        "intent": intent,
+        "title": "风小险智能分析计划",
+        "objective": f"回答用户关于 {province} {date} {timepoint} 的交易风控问题",
+        "tools": llm_plan.get("selected_tools") or [],
+        "steps": llm_plan.get("plan_steps") or [],
+        "evidence_needed": ["工具返回的结构化证据", "当前页面上下文", "最近会话上下文" if memory_used else "当前问题上下文"],
+        "memory_used": bool(memory_used),
+        "planner_source": llm_plan.get("source") or "fallback",
+        "planner_reasoning": llm_plan.get("reasoning") or "",
+        "constraints": [
+            "只基于工具返回结果和当前会话上下文组织回答",
+            "不重新计算正负价差概率",
+            "不直接修改规则或给出确定性交易指令",
+        ],
+    }
+
+
 @app.post("/api/fengxiaoxian/chat")
 def fengxiaoxian_chat(payload: dict = Body(...)) -> dict:
-    normalized = fengxiaoxian_intent_router.enrich_params_from_question(payload)
+    normalized = fengxiaoxian_entity_parser.enrich_params_from_question(payload)
     question = str(normalized.get("question") or "").strip()
     if not question:
         raise HTTPException(status_code=400, detail="question is required")
-    session_id = str(normalized.get("session_id") or f"fx-session-{runtime_store.now_iso()}")
-    intent_result = fengxiaoxian_intent_router.detect_intent(question)
-    intent = str(intent_result.get("intent") or "unknown")
-    runtime_store.save_fengxiaoxian_message(
-        {
-            "session_id": session_id,
-            "page_context": normalized.get("page_context"),
-            "province": normalized.get("province"),
-            "date": normalized.get("date"),
-            "timepoint": normalized.get("timepoint"),
-            "role": "user",
-            "content": question,
-        }
-    )
-    try:
-        tool_result = fengxiaoxian_tool_router.run_tool(intent, question, normalized)
-    except Exception as exc:  # noqa: BLE001
-        tool_result = {
-            "status": "error",
-            "summary": "当前助手未能完成查询，请稍后重试或进一步限定省份、日期和时点。",
-            "warning": f"{type(exc).__name__}: {exc}",
-        }
-    raw_tool_status = str(tool_result.get("status") or "")
-    if raw_tool_status in {"available", "success"}:
-        tool_status = "success"
-    elif raw_tool_status == "partial":
-        tool_status = "partial"
-    elif raw_tool_status == "insufficient_data":
-        tool_status = "insufficient_data"
-    else:
-        tool_status = "failed"
-    template_response = fengxiaoxian_answer_builder.build_answer(intent, normalized, tool_result)
-    llm_status = fengxiaoxian_llm.llm_config_status()
-    print(f"[FengXiaoxian] question={question}")
-    print(f"[FengXiaoxian] intent={intent}")
-    print(f"[FengXiaoxian] tool_used={intent if tool_status != 'failed' else 'none'}")
-    print(f"[FengXiaoxian] tool_status={tool_status}")
-    print(f"[FengXiaoxian] llm_configured={bool(llm_status.get('llm_configured'))}")
-    llm_response = fengxiaoxian_llm.generate_business_answer(
+    session_id = str(normalized.get("session_id") or f"fx-session-{uuid.uuid4().hex[:16]}")
+    short_memory = runtime_store.build_fengxiaoxian_short_memory(session_id=session_id, limit=40)
+    intent_result = {"intent": "agent", "matched_keywords": []}
+    normalized, intent_result, memory_used = _apply_fengxiaoxian_short_memory(normalized, intent_result, short_memory)
+    return fengxiaoxian_agent_core.run_fengxiaoxian_agent(
         question,
-        intent,
-        tool_result,
-        {
-            "province": normalized.get("province"),
-            "date": normalized.get("date"),
-            "timepoint": normalized.get("timepoint"),
-            "page_context": normalized.get("page_context"),
-        },
+        normalized,
+        short_memory,
+        session_id=session_id,
+        memory_used=memory_used,
     )
-    print(f"[FengXiaoxian] llm_called={bool(llm_response.get('llm_called'))}")
-    print(f"[FengXiaoxian] llm_skip_reason={llm_response.get('llm_skip_reason')}")
-    print(f"[FengXiaoxian] token_usage={llm_response.get('token_usage') or {'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0}}")
-    response = {
-        **template_response,
-        "answer": llm_response.get("answer") or template_response.get("answer"),
-        "confidence": llm_response.get("confidence") or template_response.get("confidence"),
-        "evidence": llm_response.get("evidence") or template_response.get("evidence") or [],
-        "warning": llm_response.get("warning") or template_response.get("warning"),
-        "source": llm_response.get("source") or "template",
-        "llm_fallback_reason": llm_response.get("llm_fallback_reason"),
-        "llm_called": bool(llm_response.get("llm_called")),
-        "llm_skip_reason": llm_response.get("llm_skip_reason"),
-        "token_usage": llm_response.get("token_usage") or {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-        "session_id": session_id,
-        "intent": intent,
-        "llm_enabled": bool(llm_status.get("llm_configured")),
-        "tool_used": intent if tool_status != "failed" else "none",
-        "tool_status": tool_status,
-        "tool_result_status": raw_tool_status,
-        "matched_keywords": intent_result.get("matched_keywords") or [],
-    }
-    runtime_store.save_fengxiaoxian_message(
-        {
-            "session_id": session_id,
-            "page_context": normalized.get("page_context"),
-            "province": normalized.get("province"),
-            "date": normalized.get("date"),
-            "timepoint": normalized.get("timepoint"),
-            "role": "assistant",
-            "content": response.get("answer"),
-            "answer_type": response.get("answer_type"),
-            "evidence": response.get("evidence") or [],
-        }
-    )
-    return response
 
 
 @app.get("/api/fengxiaoxian/health")

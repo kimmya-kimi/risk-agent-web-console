@@ -50,6 +50,21 @@ function sourceLabel(response?: FengXiaoxianChatResponse) {
   return "基于当前系统结果生成";
 }
 
+type PlanStep = NonNullable<NonNullable<FengXiaoxianChatResponse["analysis_plan"]>["steps"]>[number];
+
+function planStepText(step: PlanStep) {
+  if (typeof step === "string") {
+    return step;
+  }
+  if (!step || typeof step !== "object") {
+    return "";
+  }
+  const tool = typeof step.tool === "string" ? step.tool : "";
+  const reason = typeof step.reason === "string" ? step.reason : "";
+  const status = typeof step.status === "string" ? step.status : "";
+  return [tool, reason, status].filter(Boolean).join(" · ") || JSON.stringify(step);
+}
+
 export function FengXiaoxianChatDrawer({
   open,
   state,
@@ -138,9 +153,34 @@ export function FengXiaoxianChatDrawer({
                       <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-slate-600">
                         {confidenceLabel(message.response.confidence)}
                       </span>
+                      {message.response.memory_used ? (
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-1 text-emerald-700">
+                          已参考本轮上下文
+                        </span>
+                      ) : null}
                     </div>
                     <FengXiaoxianEvidencePanel evidence={message.response.evidence} />
                     <FengXiaoxianChartResult chart={message.response.chart_result} table={message.response.table} />
+                    {message.response.analysis_plan ? (
+                      <details className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                        <summary className="cursor-pointer font-medium text-slate-700">分析计划</summary>
+                        <div className="mt-2 space-y-2">
+                          <div className="font-medium text-slate-800">{message.response.analysis_plan.title}</div>
+                          {message.response.analysis_plan.steps?.length ? (
+                            <ol className="list-decimal space-y-1 pl-4">
+                              {message.response.analysis_plan.steps.slice(0, 6).map((step, index) => (
+                                <li key={`${index}-${planStepText(step)}`}>{planStepText(step)}</li>
+                              ))}
+                            </ol>
+                          ) : null}
+                          {message.response.analysis_plan.evidence_needed?.length ? (
+                            <div className="text-slate-500">
+                              需要证据：{message.response.analysis_plan.evidence_needed.slice(0, 6).join("、")}
+                            </div>
+                          ) : null}
+                        </div>
+                      </details>
+                    ) : null}
                     {message.response.warning ? (
                       <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                         {message.response.warning}
